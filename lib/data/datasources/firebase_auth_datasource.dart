@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../domain/entities/app_user.dart';
+import 'dart:async';
 
 class AuthDataException implements Exception {
   final String message;
@@ -23,21 +24,68 @@ class FirebaseAuthDataSource {
   })  : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
         _firestore = firestore ?? FirebaseFirestore.instance;
 
+  
   /// Mendengarkan perubahan sesi Firebase Authentication
   /// sekaligus perubahan dokumen profil pengguna di Firestore.
   Stream<AppUser?> authStateChanges() {
-    return _firebaseAuth.authStateChanges().asyncExpand((firebaseUser) {
-      if (firebaseUser == null) {
-        return Stream<AppUser?>.value(null);
-      }
+    return Stream<AppUser?>.multi((controller) {
+      StreamSubscription<User?>? authSubscription;
+      StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+          profileSubscription;
 
-      return _firestore
-          .collection('users')
-          .doc(firebaseUser.uid)
-          .snapshots()
-          .map((snapshot) {
-        return _mapUserDocument(snapshot, firebaseUser);
-      });
+      var generation = 0;
+
+      authSubscription = _firebaseAuth.authStateChanges().listen(
+        (firebaseUser) async {
+          final currentGeneration = ++generation;
+
+          // Hentikan listener profil dari sesi sebelumnya.
+          final previousSubscription = profileSubscription;
+          profileSubscription = null;
+
+          await previousSubscription?.cancel();
+
+          // Abaikan event lama jika ada perubahan sesi baru.
+          if (currentGeneration != generation) return;
+
+          // Tidak ada pengguna yang login.
+          if (firebaseUser == null) {
+            controller.add(null);
+            return;
+          }
+
+          // Pantau profil pengguna yang sedang login.
+          profileSubscription = _firestore
+              .collection('users')
+              .doc(firebaseUser.uid)
+              .snapshots()
+              .listen(
+            (snapshot) {
+              if (currentGeneration != generation) return;
+
+              controller.add(
+                _mapUserDocument(snapshot, firebaseUser),
+              );
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              if (currentGeneration != generation) return;
+
+              controller.addError(error, stackTrace);
+            },
+          );
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          controller.addError(error, stackTrace);
+        },
+      );
+
+      // Bersihkan seluruh listener ketika stream dihentikan.
+      controller.onCancel = () async {
+        generation++;
+
+        await profileSubscription?.cancel();
+        await authSubscription?.cancel();
+      };
     });
   }
 

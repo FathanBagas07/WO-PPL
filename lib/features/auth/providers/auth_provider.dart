@@ -17,7 +17,7 @@ class AuthProvider extends ChangeNotifier {
   final AuthRepository _authRepository;
 
   static const Duration _minimumSplashDuration =
-    Duration(seconds: 2);
+      Duration(seconds: 2);
 
   final Stopwatch _startupStopwatch = Stopwatch()..start();
 
@@ -28,6 +28,9 @@ class AuthProvider extends ChangeNotifier {
 
   bool _isSigningIn = false;
   bool _isSigningOut = false;
+  bool _hasReceivedInitialAuthEvent = false;
+
+  int _authEventVersion = 0;
 
   String? _errorMessage;
 
@@ -49,11 +52,14 @@ class AuthProvider extends ChangeNotifier {
 
   String? get errorMessage => _errorMessage;
 
-  bool get isAuthenticated => _status == AuthStatus.authenticated;
+  bool get isAuthenticated =>
+      _status == AuthStatus.authenticated;
 
-  bool get isInitializing => _status == AuthStatus.initializing;
+  bool get isInitializing =>
+      _status == AuthStatus.initializing;
 
-  bool get isUnauthenticated => _status == AuthStatus.unauthenticated;
+  bool get isUnauthenticated =>
+      _status == AuthStatus.unauthenticated;
 
   bool get hasError => _status == AuthStatus.error;
 
@@ -63,19 +69,28 @@ class AuthProvider extends ChangeNotifier {
 
   // Mendengarkan perubahan sesi autentikasi.
 
-  
   void _listenToAuthChanges() {
     _authSubscription = _authRepository.authStateChanges().listen(
       (user) async {
-        final elapsed = _startupStopwatch.elapsed;
-        final remaining = _minimumSplashDuration - elapsed;
-  
-        if (remaining > Duration.zero) {
-          await Future.delayed(remaining);
+        final eventVersion = ++_authEventVersion;
+
+        // Minimum splash hanya berlaku pada pemeriksaan pertama.
+        if (!_hasReceivedInitialAuthEvent) {
+          _hasReceivedInitialAuthEvent = true;
+
+          final elapsed = _startupStopwatch.elapsed;
+          final remaining = _minimumSplashDuration - elapsed;
+
+          if (remaining > Duration.zero) {
+            await Future.delayed(remaining);
+          }
         }
-  
+
+        // Abaikan event lama jika sudah ada perubahan sesi baru.
+        if (eventVersion != _authEventVersion) return;
+
         _errorMessage = null;
-  
+
         if (user == null) {
           _currentUser = null;
           _status = AuthStatus.unauthenticated;
@@ -88,16 +103,21 @@ class AuthProvider extends ChangeNotifier {
           _currentUser = user;
           _status = AuthStatus.authenticated;
         }
-  
+
         notifyListeners();
       },
       onError: (Object error, StackTrace stackTrace) {
+        // Abaikan error jika sesi sudah berubah menjadi logout.
+        if (_isSigningOut) return;
+
+        _authEventVersion++;
+
         _currentUser = null;
         _status = AuthStatus.error;
         _errorMessage =
             'Gagal memeriksa sesi pengguna. Periksa koneksi internet '
             'dan coba kembali.';
-  
+
         notifyListeners();
       },
     );
@@ -141,8 +161,14 @@ class AuthProvider extends ChangeNotifier {
 
     try {
       await _authRepository.signOut();
+
+      // Jangan menunggu listener untuk membersihkan sesi lokal.
+      _currentUser = null;
+      _status = AuthStatus.unauthenticated;
+      _errorMessage = null;
     } catch (error) {
-      _errorMessage = 'Gagal keluar dari akun. Silakan coba kembali.';
+      _errorMessage =
+          'Gagal keluar dari akun. Silakan coba kembali.';
       rethrow;
     } finally {
       _isSigningOut = false;
@@ -155,6 +181,26 @@ class AuthProvider extends ChangeNotifier {
   void clearError() {
     _errorMessage = null;
     notifyListeners();
+  }
+
+  // Kembali ke halaman login.
+
+  Future<void> returnToLogin() async {
+    try {
+      await _authRepository.signOut();
+
+      _currentUser = null;
+      _errorMessage = null;
+      _status = AuthStatus.unauthenticated;
+
+      notifyListeners();
+    } catch (error) {
+      _errorMessage =
+          'Tidak dapat mengakhiri sesi. Silakan coba lagi.';
+      _status = AuthStatus.error;
+
+      notifyListeners();
+    }
   }
 
   @override

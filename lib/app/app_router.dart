@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../features/auth/pages/login_page.dart';
 import '../features/auth/pages/splash_page.dart';
 import '../features/auth/providers/auth_provider.dart';
+import '../features/admin/pages/admin_home_page.dart';
+import '../features/client/pages/client_home_page.dart';
 
 class AppRouter {
   final AuthProvider authProvider;
@@ -19,49 +21,46 @@ class AppRouter {
       initialLocation: '/',
       refreshListenable: authProvider,
       redirect: (context, state) {
-        final status = authProvider.status;
         final location = state.matchedLocation;
 
-        // Sesi masih diperiksa.
-        if (status == AuthStatus.initializing) {
-          return location == '/' ? null : '/';
+        final isSplash = location == '/';
+        final isLogin = location == '/login';
+        final isAuthError = location == '/auth-error';
+
+        // Sedang memeriksa sesi.
+        if (authProvider.isInitializing) {
+          return isSplash ? null : '/';
         }
 
-        // Terjadi kesalahan ketika memeriksa autentikasi.
-        if (status == AuthStatus.error) {
-          return location == '/auth-error'
-              ? null
-              : '/auth-error';
-        }
-
-        // Tidak ada sesi login.
-        if (status == AuthStatus.unauthenticated) {
-          return location == '/login' ? null : '/login';
-        }
-
-        // Pengguna sudah login.
-        if (status == AuthStatus.authenticated) {
-          final isAdmin = authProvider.isAdmin;
-          final isClient = authProvider.isClient;
-
-          // Arahkan dari splash/login ke dashboard sesuai role.
-          if (location == '/' || location == '/login') {
-            return isAdmin ? '/admin' : '/client';
+        // Terjadi kesalahan autentikasi.
+        if (authProvider.hasError) {
+          // Izinkan pengguna tetap berada di halaman login
+          // ketika sedang melakukan pemulihan.
+          if (isLogin || isAuthError) {
+            return null;
           }
 
-          // Pengguna yang sudah terautentikasi tidak perlu
-          // mengakses halaman error autentikasi.
-          if (location == '/auth-error') {
-            return isAdmin ? '/admin' : '/client';
+          return '/auth-error';
+        }
+
+        // Belum login.
+        if (authProvider.isUnauthenticated) {
+          return isLogin ? null : '/login';
+        }
+
+        // Sudah login.
+        if (authProvider.isAuthenticated) {
+          if (isSplash || isLogin || isAuthError) {
+            return authProvider.isAdmin ? '/admin' : '/client';
           }
 
-          // Admin tidak boleh masuk ke halaman client.
-          if (location == '/client' && isAdmin) {
+          // Admin tidak boleh memasuki dashboard Client.
+          if (location == '/client' && authProvider.isAdmin) {
             return '/admin';
           }
 
-          // Client tidak boleh masuk ke halaman admin.
-          if (location == '/admin' && isClient) {
+          // Client tidak boleh memasuki dashboard Admin.
+          if (location == '/admin' && authProvider.isClient) {
             return '/client';
           }
         }
@@ -91,12 +90,20 @@ class AppRouter {
         GoRoute(
           path: '/admin',
           name: 'admin',
-          builder: (context, state) => const AdminPlaceholderPage(),
+          builder: (context, state) {
+            return AdminHomePage(
+              onLogoutTap: () => _handleSignOut(context),
+            );
+          },
         ),
         GoRoute(
           path: '/client',
           name: 'client',
-          builder: (context, state) => const ClientPlaceholderPage(),
+          builder: (context, state) {
+            return ClientHomePage(
+              onLogoutTap: () => _handleSignOut(context),
+            );
+          },
         ),
         GoRoute(
           path: '/auth-error',
@@ -198,7 +205,13 @@ class AuthErrorPlaceholderPage extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
-                onPressed: () => _handleSignOut(context),
+                onPressed: () async {
+                  await context.read<AuthProvider>().returnToLogin();
+              
+                  if (!context.mounted) return;
+              
+                  context.go('/login');
+                },
                 child: const Text('Kembali ke Login'),
               ),
             ],
