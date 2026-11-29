@@ -1,10 +1,12 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../data/datasources/firebase_auth_datasource.dart';
+import '../data/datasources/firebase_event_datasource.dart';
 import '../data/repositories/auth_repository_impl.dart';
+import '../data/repositories/firebase_event_repository.dart';
 import '../features/auth/providers/auth_provider.dart';
+import '../features/admin/events/providers/event_provider.dart';
 import 'app_router.dart';
 import 'app_theme.dart';
 
@@ -23,19 +25,15 @@ class _WOrganiceAppState extends State<WOrganiceApp> {
   void initState() {
     super.initState();
 
-    final dataSource = FirebaseAuthDataSource();
+    // AUTH DEPENDENCIES
+    final authDataSource = FirebaseAuthDataSource();
 
-    final authRepository = AuthRepositoryImpl(
-      dataSource: dataSource,
-    );
+    final authRepository = AuthRepositoryImpl(dataSource: authDataSource);
 
-    _authProvider = AuthProvider(
-      authRepository: authRepository,
-    );
+    _authProvider = AuthProvider(authRepository: authRepository);
 
-    _appRouter = AppRouter(
-      authProvider: _authProvider,
-    );
+    // ROUTER
+    _appRouter = AppRouter(authProvider: _authProvider);
   }
 
   @override
@@ -47,8 +45,22 @@ class _WOrganiceAppState extends State<WOrganiceApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider<AuthProvider>.value(
-      value: _authProvider,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
+
+        ChangeNotifierProvider<EventProvider>(
+          create: (_) {
+            final eventDataSource = FirebaseEventDataSource();
+
+            final eventRepository = FirebaseEventRepository(
+              dataSource: eventDataSource,
+            );
+
+            return EventProvider(repository: eventRepository);
+          },
+        ),
+      ],
       child: MaterialApp.router(
         title: 'WOrganice',
         debugShowCheckedModeBanner: false,

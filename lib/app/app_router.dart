@@ -1,264 +1,318 @@
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:worganice/features/admin/events/pages/admin_client_event_overview_page.dart';
+import 'package:worganice/features/admin/pages/admin_home_page.dart';
 
 import '../data/datasources/firebase_client_data_source.dart';
+import '../data/datasources/firebase_event_datasource.dart';
 import '../data/repositories/firebase_client_repository.dart';
+import '../data/repositories/firebase_event_repository.dart';
+
 import '../features/admin/clients/pages/client_form_page.dart';
 import '../features/admin/clients/pages/client_list_page.dart';
 import '../features/admin/clients/providers/client_provider.dart';
-import '../features/admin/pages/admin_home_page.dart';
+
+import '../features/admin/events/pages/admin_wedding_event_detail_page.dart';
+import '../features/admin/events/pages/admin_wedding_event_list_page.dart';
+import '../features/admin/events/providers/event_provider.dart';
+
 import '../features/auth/pages/login_page.dart';
 import '../features/auth/pages/splash_page.dart';
 import '../features/auth/providers/auth_provider.dart';
+
 import '../features/client/pages/client_home_page.dart';
 
+import '../domain/repositories/client_repository.dart';
+import '../domain/repositories/event_repository.dart';
+
 class AppRouter {
-  final AuthProvider authProvider;
-
-  late final GoRouter router;
-
-  AppRouter({required this.authProvider}) {
+  AppRouter({
+    required this._authProvider,
+  }) {
     router = GoRouter(
       initialLocation: '/',
-      refreshListenable: authProvider,
-      redirect: (context, state) {
-        final location = state.matchedLocation;
-
-        final isSplash = location == '/';
-        final isLogin = location == '/login';
-        final isAuthError = location == '/auth-error';
-
-        // Sedang memeriksa sesi autentikasi.
-        if (authProvider.isInitializing) {
-          return isSplash ? null : '/';
-        }
-
-        // Terjadi kesalahan autentikasi.
-        if (authProvider.hasError) {
-          if (isLogin || isAuthError) {
-            return null;
-          }
-
-          return '/auth-error';
-        }
-
-        // Pengguna belum login.
-        if (authProvider.isUnauthenticated) {
-          return isLogin ? null : '/login';
-        }
-
-        // Pengguna sudah login.
-        if (authProvider.isAuthenticated) {
-          // Arahkan pengguna dari halaman publik ke dashboard
-          // berdasarkan role akun.
-          if (isSplash || isLogin || isAuthError) {
-            return authProvider.isAdmin ? '/admin' : '/client';
-          }
-
-          // Admin tidak boleh memasuki halaman Klien.
-          if (location.startsWith('/client') && authProvider.isAdmin) {
-            return '/admin';
-          }
-
-          // Klien tidak boleh memasuki seluruh halaman Admin.
-          if (location.startsWith('/admin') && authProvider.isClient) {
-            return '/client';
-          }
-        }
-
-        return null;
-      },
-
+      refreshListenable: _authProvider,
+      redirect: _handleRedirect,
       routes: [
-        // =====================================================
-        // AUTHENTICATION
-        // =====================================================
-
         GoRoute(
           path: '/',
           name: 'splash',
-          builder: (context, state) => const SplashPage(),
+          builder: (context, state) {
+            return const SplashPage();
+          },
         ),
 
         GoRoute(
           path: '/login',
           name: 'login',
           builder: (context, state) {
-            return LoginPage(
-              onLoginSubmit: (email, password) async {
-                await context.read<AuthProvider>().signIn(
-                  email: email,
-                  password: password,
-                );
-              },
-            );
+            return const LoginPage();
           },
         ),
 
-        GoRoute(
-          path: '/auth-error',
-          name: 'auth-error',
-          builder: (context, state) {
-            return const AuthErrorPlaceholderPage();
-          },
-        ),
-
-        // =====================================================
-        // ADMIN
-        // =====================================================
         GoRoute(
           path: '/admin',
-          name: 'admin',
+          name: 'admin-home',
           builder: (context, state) {
-            return AdminHomePage(
-              onLogoutTap: () => _handleSignOut(context),
-              onNavTap: (index) {
-                switch (index) {
-                  case 0:
-                    context.go('/admin');
-                    break;
-
-                  case 1:
-                    context.go('/admin/clients');
-                    break;
-                }
+            return _buildEventProviders(
+              child: AdminHomePage(
+                currentNavIndex: 0,
+                onNavTap: (index) {
+                  _handleAdminNavigation(context, index);
+                },
+              ),
+            );
+          },
+          routes: [
+            GoRoute(
+              path: 'clients',
+              name: 'admin-clients',
+              builder: (context, state) {
+                return _buildClientProvider(
+                  child: const ClientListPage(),
+                );
               },
-            );
-          },
-        ),
-
-        // MO3: Daftar Klien.
-        GoRoute(
-          path: '/admin/clients',
-          name: 'admin-clients',
-          builder: (context, state) {
-            return ChangeNotifierProvider<ClientProvider>(
-              create: (_) => ClientProvider(
-                repository: FirebaseClientRepository(
-                  dataSource: FirebaseClientDataSource(),
+              routes: [
+                GoRoute(
+                  path: 'new',
+                  name: 'admin-client-new',
+                  builder: (context, state) {
+                    return _buildClientProvider(
+                      child: const ClientFormPage(),
+                    );
+                  },
                 ),
-              ),
-              child: const ClientListPage(),
-            );
-          },
-        ),
+                GoRoute(
+                  path: ':clientId/edit',
+                  name: 'admin-client-edit',
+                  builder: (context, state) {
+                    final clientId = state.pathParameters['clientId'];
 
-        // MO4: Tambah Klien.
-        GoRoute(
-          path: '/admin/clients/new',
-          name: 'admin-client-create',
-          builder: (context, state) {
-            return ChangeNotifierProvider<ClientProvider>(
-              create: (_) => ClientProvider(
-                repository: FirebaseClientRepository(
-                  dataSource: FirebaseClientDataSource(),
+                    if (clientId == null || clientId.isEmpty) {
+                      return const Scaffold(
+                        body: Center(
+                          child: Text('ID klien tidak valid.'),
+                        ),
+                      );
+                    }
+
+                    return _buildClientProvider(
+                      child: ClientFormPage(
+                        clientId: clientId,
+                      ),
+                    );
+                  },
                 ),
-              ),
-              child: const ClientFormPage(),
-            );
-          },
+              ],
+            ),
+          ],
         ),
 
-        // MO4: Ubah Profil Klien.
         GoRoute(
-          path: '/admin/clients/:clientId/edit',
-          name: 'admin-client-edit',
+          path: '/admin/events',
+          name: 'admin-events',
           builder: (context, state) {
-            return ChangeNotifierProvider<ClientProvider>(
-              create: (_) => ClientProvider(
-                repository: FirebaseClientRepository(
-                  dataSource: FirebaseClientDataSource(),
-                ),
+            return _buildEventProviders(
+              child: AdminWeddingEventListPage(
+                currentNavIndex: 4,
+                onNavTap: (index) {
+                  _handleAdminNavigation(context, index);
+                },
               ),
-              child: ClientFormPage(clientId: state.pathParameters['clientId']),
             );
           },
+          routes: [
+            GoRoute(
+              path: 'new',
+              name: 'admin-event-new',
+              builder: (context, state) {
+                return _buildEventProviders(
+                  child: const AdminWeddingEventDetailPage(),
+                );
+              },
+            ),
+
+            GoRoute(
+              path: ':eventId',
+              name: 'admin-event-overview',
+              builder: (context, state) {
+                final eventId = state.pathParameters['eventId'];
+
+                if (eventId == null || eventId.isEmpty) {
+                  return const Scaffold(
+                    body: Center(
+                      child: Text('ID acara tidak valid.'),
+                    ),
+                  );
+                }
+
+                return _buildEventProviders(
+                  child: AdminClientEventOverviewPage(
+                    eventId: eventId,
+                    currentNavIndex: 4,
+                    onNavTap: (index) {
+                      _handleAdminNavigation(context, index);
+                    },
+                  ),
+                );
+              },
+            ),
+
+            GoRoute(
+              path: ':eventId/edit',
+              name: 'admin-event-edit',
+              builder: (context, state) {
+                final eventId = state.pathParameters['eventId'];
+
+                if (eventId == null || eventId.isEmpty) {
+                  return const Scaffold(
+                    body: Center(
+                      child: Text('ID acara tidak valid.'),
+                    ),
+                  );
+                }
+
+                return _buildEventProviders(
+                  child: AdminWeddingEventDetailPage(
+                    eventId: eventId,
+                  ),
+                );
+              },
+            ),
+          ],
         ),
 
-        // =====================================================
-        // CLIENT
-        // =====================================================
         GoRoute(
           path: '/client',
-          name: 'client',
+          name: 'client-home',
           builder: (context, state) {
-            return ClientHomePage(onLogoutTap: () => _handleSignOut(context));
+            return const ClientHomePage();
           },
         ),
       ],
     );
   }
 
-  void dispose() {
-    router.dispose();
+  final AuthProvider _authProvider;
+
+  late final GoRouter router;
+
+  String? _handleRedirect(
+    BuildContext context,
+    GoRouterState state,
+  ) {
+    final authStatus = _authProvider.status;
+    final currentLocation = state.matchedLocation;
+
+    final isSplash = currentLocation == '/';
+    final isLogin = currentLocation == '/login';
+
+    if (authStatus == AuthStatus.initializing) {
+      return isSplash ? null : '/';
+    }
+
+    if (authStatus == AuthStatus.error) {
+      return isSplash ? null : '/';
+    }
+
+    if (authStatus == AuthStatus.unauthenticated) {
+      return isLogin ? null : '/login';
+    }
+
+    if (authStatus == AuthStatus.authenticated) {
+      if (isSplash || isLogin) {
+        if (_authProvider.isAdmin) {
+          return '/admin';
+        }
+
+        if (_authProvider.isClient) {
+          return '/client';
+        }
+
+        return '/login';
+      }
+
+      if (currentLocation.startsWith('/admin') &&
+          !_authProvider.isAdmin) {
+        return '/client';
+      }
+
+      if (currentLocation.startsWith('/client') &&
+          !_authProvider.isClient) {
+        return '/admin';
+      }
+    }
+
+    return null;
   }
-}
 
-// ===========================================================
-// AUTH ERROR PAGE
-// ===========================================================
+  void _handleAdminNavigation(
+    BuildContext context,
+    int index,
+  ) {
+    switch (index) {
+      case 0:
+        context.go('/admin');
+        break;
 
-class AuthErrorPlaceholderPage extends StatelessWidget {
-  const AuthErrorPlaceholderPage({super.key});
+      case 1:
+        context.go('/admin/clients');
+        break;
 
-  @override
-  Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
+      case 4:
+        context.go('/admin/events');
+        break;
+    }
+  }
 
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.error_outline, size: 56),
-
-              const SizedBox(height: 16),
-
-              const Text(
-                'Autentikasi Bermasalah',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              ),
-
-              const SizedBox(height: 8),
-
-              Text(
-                authProvider.errorMessage ??
-                    'Terjadi kesalahan saat memeriksa akun.',
-                textAlign: TextAlign.center,
-              ),
-
-              const SizedBox(height: 24),
-
-              ElevatedButton(
-                onPressed: () async {
-                  await context.read<AuthProvider>().returnToLogin();
-
-                  if (!context.mounted) return;
-
-                  context.go('/login');
-                },
-                child: const Text('Kembali ke Login'),
-              ),
-            ],
-          ),
-        ),
-      ),
+  Widget _buildClientProvider({
+    required Widget child,
+  }) {
+    return ChangeNotifierProvider<ClientProvider>(
+      create: (_) => _createClientProvider(),
+      child: child,
     );
   }
-}
 
-// ===========================================================
-// SIGN OUT
-// ===========================================================
+  Widget _buildEventProviders({
+    required Widget child,
+  }) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<EventProvider>(
+          create: (_) => _createEventProvider(),
+        ),
+        ChangeNotifierProvider<ClientProvider>(
+          create: (_) => _createClientProvider(),
+        ),
+      ],
+      child: child,
+    );
+  }
 
-Future<void> _handleSignOut(BuildContext context) async {
-  try {
-    await context.read<AuthProvider>().signOut();
-  } catch (_) {
-    // Perubahan status autentikasi dan redirect
-    // ditangani oleh AuthProvider dan GoRouter.
+  ClientProvider _createClientProvider() {
+    final ClientRepository repository = FirebaseClientRepository(
+      dataSource: FirebaseClientDataSource(),
+    );
+
+    return ClientProvider(
+      repository: repository,
+    );
+  }
+
+  EventProvider _createEventProvider() {
+    final EventRepository repository = FirebaseEventRepository(
+      dataSource: FirebaseEventDataSource(),
+    );
+
+    return EventProvider(
+      repository: repository,
+    );
+  }
+
+  void dispose() {
+    router.dispose();
   }
 }
