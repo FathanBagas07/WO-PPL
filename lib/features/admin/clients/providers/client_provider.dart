@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -6,18 +5,12 @@ import 'package:flutter/foundation.dart';
 import '../../../../domain/entities/client.dart';
 import '../../../../domain/repositories/client_repository.dart';
 
-enum ClientFilter {
-  all,
-  active,
-  inactive,
-}
+enum ClientFilter { all, active, inactive }
 
 class ClientProvider extends ChangeNotifier {
   final ClientRepository _repository;
 
-  ClientProvider({
-    required this._repository,
-  }) {
+  ClientProvider({required this._repository}) {
     loadClients();
   }
 
@@ -48,19 +41,18 @@ class ClientProvider extends ChangeNotifier {
 
   bool get hasClients => _clients.isNotEmpty;
 
-  int get activeClientCount => _clients
-      .where((client) => client.status == ClientStatus.active)
-      .length;
+  int get activeClientCount =>
+      _clients.where((client) => client.status == ClientStatus.active).length;
 
-  int get inactiveClientCount => _clients
-      .where((client) => client.status == ClientStatus.inactive)
-      .length;
+  int get inactiveClientCount =>
+      _clients.where((client) => client.status == ClientStatus.inactive).length;
 
   List<Client> get filteredClients {
     final query = _searchQuery.trim().toLowerCase();
 
     return _clients.where((client) {
-      final matchesSearch = query.isEmpty ||
+      final matchesSearch =
+          query.isEmpty ||
           client.namaPasangan1.toLowerCase().contains(query) ||
           client.namaPasangan2.toLowerCase().contains(query) ||
           client.namaPasangan.toLowerCase().contains(query) ||
@@ -199,9 +191,7 @@ class ClientProvider extends ChangeNotifier {
   }
 
   String _getErrorMessage(Object error) {
-    return error
-        .toString()
-        .replaceFirst('ClientRepositoryException: ', '');
+    return error.toString().replaceFirst('ClientRepositoryException: ', '');
   }
 
   void _notify() {

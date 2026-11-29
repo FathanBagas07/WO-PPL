@@ -14,7 +14,7 @@ enum ClientFilter {
 
 class ClientProvider extends ChangeNotifier {
   final ClientRepository _repository;
-
+  
   ClientProvider({
     required this._repository,
   }) {
