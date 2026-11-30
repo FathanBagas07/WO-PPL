@@ -7,8 +7,15 @@ import 'package:worganice/features/admin/pages/admin_home_page.dart';
 
 import '../data/datasources/firebase_client_data_source.dart';
 import '../data/datasources/firebase_event_datasource.dart';
+import '../data/datasources/firebase_package_datasource.dart';
+
 import '../data/repositories/firebase_client_repository.dart';
 import '../data/repositories/firebase_event_repository.dart';
+import '../data/repositories/firebase_package_repository.dart';
+
+import '../domain/repositories/client_repository.dart';
+import '../domain/repositories/event_repository.dart';
+import '../domain/repositories/package_repository.dart';
 
 import '../features/admin/clients/pages/client_form_page.dart';
 import '../features/admin/clients/pages/client_list_page.dart';
@@ -18,14 +25,15 @@ import '../features/admin/events/pages/admin_wedding_event_detail_page.dart';
 import '../features/admin/events/pages/admin_wedding_event_list_page.dart';
 import '../features/admin/events/providers/event_provider.dart';
 
+import '../features/admin/packages/pages/admin_package_detail_page.dart';
+import '../features/admin/packages/pages/admin_wedding_packages_page.dart';
+import '../features/admin/packages/providers/package_provider.dart';
+
 import '../features/auth/pages/login_page.dart';
 import '../features/auth/pages/splash_page.dart';
 import '../features/auth/providers/auth_provider.dart';
 
 import '../features/client/pages/client_home_page.dart';
-
-import '../domain/repositories/client_repository.dart';
-import '../domain/repositories/event_repository.dart';
 
 class AppRouter {
   AppRouter({
@@ -66,6 +74,9 @@ class AppRouter {
             );
           },
           routes: [
+            // =========================
+            // CLIENT MANAGEMENT
+            // =========================
             GoRoute(
               path: 'clients',
               name: 'admin-clients',
@@ -107,9 +118,72 @@ class AppRouter {
                 ),
               ],
             ),
+
+            // =========================
+            // PACKAGE MANAGEMENT
+            // =========================
+            GoRoute(
+              path: 'packages',
+              name: 'admin-packages',
+              builder: (context, state) {
+                return _buildPackageProvider(
+                  child: AdminWeddingPackagesPage(
+                    currentNavIndex: 2,
+                    onNavTap: (index) {
+                      _handleAdminNavigation(context, index);
+                    },
+                  ),
+                );
+              },
+              routes: [
+                GoRoute(
+                  path: 'new',
+                  name: 'admin-package-new',
+                  builder: (context, state) {
+                    return _buildPackageProvider(
+                      child: AdminPackageDetailPage(
+                        currentNavIndex: 2,
+                        onNavTap: (index) {
+                          _handleAdminNavigation(context, index);
+                        },
+                      ),
+                    );
+                  },
+                ),
+                GoRoute(
+                  path: ':packageId/edit',
+                  name: 'admin-package-edit',
+                  builder: (context, state) {
+                    final packageId =
+                        state.pathParameters['packageId'];
+
+                    if (packageId == null || packageId.isEmpty) {
+                      return const Scaffold(
+                        body: Center(
+                          child: Text('ID paket tidak valid.'),
+                        ),
+                      );
+                    }
+
+                    return _buildPackageProvider(
+                      child: AdminPackageDetailPage(
+                        packageId: packageId,
+                        currentNavIndex: 2,
+                        onNavTap: (index) {
+                          _handleAdminNavigation(context, index);
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ],
         ),
 
+        // =========================
+        // EVENT MANAGEMENT
+        // =========================
         GoRoute(
           path: '/admin/events',
           name: 'admin-events',
@@ -133,7 +207,6 @@ class AppRouter {
                 );
               },
             ),
-
             GoRoute(
               path: ':eventId',
               name: 'admin-event-overview',
@@ -159,7 +232,6 @@ class AppRouter {
                 );
               },
             ),
-
             GoRoute(
               path: ':eventId/edit',
               name: 'admin-event-edit',
@@ -184,6 +256,9 @@ class AppRouter {
           ],
         ),
 
+        // =========================
+        // CLIENT HOME
+        // =========================
         GoRoute(
           path: '/client',
           name: 'client-home',
@@ -198,6 +273,10 @@ class AppRouter {
   final AuthProvider _authProvider;
 
   late final GoRouter router;
+
+  // =========================
+  // AUTH REDIRECT
+  // =========================
 
   String? _handleRedirect(
     BuildContext context,
@@ -248,6 +327,10 @@ class AppRouter {
     return null;
   }
 
+  // =========================
+  // ADMIN NAVIGATION
+  // =========================
+
   void _handleAdminNavigation(
     BuildContext context,
     int index,
@@ -261,11 +344,19 @@ class AppRouter {
         context.go('/admin/clients');
         break;
 
+      case 2:
+        context.go('/admin/packages');
+        break;
+
       case 4:
         context.go('/admin/events');
         break;
     }
   }
+
+  // =========================
+  // PROVIDER BUILDERS
+  // =========================
 
   Widget _buildClientProvider({
     required Widget child,
@@ -292,6 +383,19 @@ class AppRouter {
     );
   }
 
+  Widget _buildPackageProvider({
+    required Widget child,
+  }) {
+    return ChangeNotifierProvider<PackageProvider>(
+      create: (_) => _createPackageProvider()..loadPackages(),
+      child: child,
+    );
+  }
+
+  // =========================
+  // PROVIDER FACTORIES
+  // =========================
+
   ClientProvider _createClientProvider() {
     final ClientRepository repository = FirebaseClientRepository(
       dataSource: FirebaseClientDataSource(),
@@ -308,6 +412,16 @@ class AppRouter {
     );
 
     return EventProvider(
+      repository: repository,
+    );
+  }
+
+  PackageProvider _createPackageProvider() {
+    final PackageRepository repository = FirebasePackageRepository(
+      dataSource: FirebasePackageDataSource(),
+    );
+
+    return PackageProvider(
       repository: repository,
     );
   }
